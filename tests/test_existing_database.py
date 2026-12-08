@@ -43,3 +43,27 @@ def test_existing_database_requires_explicit_url(monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     with pytest.raises(RuntimeError, match="requires DATABASE_URL"):
         asyncio.run(start_and_stop())
+
+
+def test_existing_database_sanitizes_failed_connection_and_allows_restart(monkeypatch):
+    from sqlalchemy.exc import OperationalError
+
+    monkeypatch.setenv("NBA_DATABASE_MODE", "existing")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://fixture/fixture")
+    engine = Mock(dialect=SimpleNamespace(name="postgresql"))
+    engine.connect.side_effect = OperationalError(None, None, Exception("fixture secret"))
+    monkeypatch.setattr(db, "make_engine", lambda: engine)
+
+    with pytest.raises(RuntimeError, match="Existing database preflight failed") as error:
+        asyncio.run(start_and_stop())
+
+    assert "fixture secret" not in str(error.value)
+    assert error.value.__suppress_context__
+    assert main.engine is None
+    engine.dispose.assert_called_once()
+
+    engine.connect.side_effect = None
+    engine.connect.return_value = nullcontext(Mock())
+    asyncio.run(start_and_stop())
+    assert engine.dispose.call_count == 2
+    assert main.engine is None

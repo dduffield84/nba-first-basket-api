@@ -33,22 +33,33 @@ async def lifespan(app: FastAPI):
     if mode == "existing" and not os.environ.get("DATABASE_URL"):
         raise RuntimeError("Existing database mode requires DATABASE_URL")
 
-    engine = db.make_engine()
+    candidate = None
     try:
         if mode == "existing":
-            if engine.dialect.name != "postgresql":
-                raise RuntimeError("Existing database mode requires PostgreSQL")
-            with engine.connect() as conn:
-                for table in db.metadata.sorted_tables:
-                    conn.execute(select(table).limit(0))
+            try:
+                candidate = db.make_engine()
+                if candidate.dialect.name != "postgresql":
+                    raise RuntimeError("Existing database mode requires PostgreSQL")
+                with candidate.connect() as conn:
+                    for table in db.metadata.sorted_tables:
+                        conn.execute(select(table).limit(0))
+            except (SQLAlchemyError, ValueError, ImportError):
+                raise RuntimeError(
+                    "Existing database preflight failed. Verify database access "
+                    "and required tables and columns."
+                ) from None
         else:
-            db.metadata.create_all(engine)
-            db.add_missing_columns(engine)
-            with engine.begin() as conn:
+            candidate = db.make_engine()
+            db.metadata.create_all(candidate)
+            db.add_missing_columns(candidate)
+            with candidate.begin() as conn:
                 db.seed_from_csv(conn)
+        engine = candidate
         yield
     finally:
-        engine.dispose()
+        engine = None
+        if candidate is not None:
+            candidate.dispose()
 
 
 app = FastAPI(

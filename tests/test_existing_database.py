@@ -67,3 +67,30 @@ def test_existing_database_sanitizes_failed_connection_and_allows_restart(monkey
     asyncio.run(start_and_stop())
     assert engine.dispose.call_count == 2
     assert main.engine is None
+
+
+def test_staging_requires_explicit_identity(monkeypatch):
+    monkeypatch.setenv("NBA_DATABASE_MODE", "staging")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://fixture/fixture")
+    monkeypatch.delenv("NBA_STAGING_DATABASE_ID", raising=False)
+    with pytest.raises(RuntimeError, match="requires NBA_STAGING_DATABASE_ID"):
+        asyncio.run(start_and_stop())
+
+
+def test_staging_verifies_identity_before_probing_tables(monkeypatch):
+    monkeypatch.setenv("NBA_DATABASE_MODE", "staging")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://fixture/fixture")
+    monkeypatch.setenv("NBA_STAGING_DATABASE_ID", "fixture-id")
+    connection = Mock()
+    engine = Mock(dialect=SimpleNamespace(name="postgresql"))
+    engine.connect.return_value = nullcontext(connection)
+    maker = Mock(return_value=engine)
+    verifier = Mock(side_effect=RuntimeError("database identity mismatch"))
+    monkeypatch.setattr(db, "make_engine", maker)
+    monkeypatch.setattr(db, "verify_staging_database", verifier)
+    with pytest.raises(RuntimeError, match="database identity mismatch"):
+        asyncio.run(start_and_stop())
+    maker.assert_called_once_with(pool_size=3, max_overflow=0, pool_timeout=5)
+    verifier.assert_called_once_with(connection, "fixture-id")
+    connection.execute.assert_not_called()
+    engine.dispose.assert_called_once()

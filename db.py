@@ -4,7 +4,7 @@ from pathlib import Path
 
 from sqlalchemy import (
     Column, Float, ForeignKey, Integer, MetaData, String, Table, Text,
-    create_engine,
+    create_engine, text,
 )
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -85,8 +85,36 @@ def database_url():
     return f"sqlite:///{path}"
 
 
-def make_engine(url=None):
-    return create_engine(url or database_url(), pool_pre_ping=True)
+def make_engine(url=None, **pool_options):
+    return create_engine(url or database_url(), pool_pre_ping=True, **pool_options)
+
+
+def verify_staging_database(conn, expected_id):
+    role_ok, observed_id = conn.execute(text("""
+        SELECT r.rolname = 'ssl_first_basket_stage_reader'
+               AND NOT (r.rolsuper OR r.rolbypassrls OR r.rolcreatedb
+                        OR r.rolcreaterole OR r.rolreplication)
+               AND NOT has_schema_privilege(current_user, 'public', 'CREATE'),
+               (SELECT database_id::text FROM ssl_api_stage.identity WHERE singleton)
+        FROM pg_roles r
+        WHERE r.rolname = current_user
+    """)).one()
+    if not role_ok or observed_id != expected_id:
+        raise RuntimeError("Staging database identity or role check failed")
+    for table in metadata.sorted_tables:
+        isolation_ok = conn.execute(text("""
+            SELECT pg_table_is_visible(c.oid)
+                   AND n.nspname = 'public'
+                   AND c.relrowsecurity
+                   AND NOT pg_has_role(current_user, c.relowner, 'MEMBER')
+                   AND NOT has_table_privilege(current_user, c.oid,
+                                               'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER')
+            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE c.oid = to_regclass(:table_name)
+        """), {"table_name": table.name}).scalar_one_or_none()
+        if isolation_ok is not True:
+            raise RuntimeError("Staging schema, write privileges or row security check failed")
+
 
 
 def upsert(conn, table, rows, update=True):

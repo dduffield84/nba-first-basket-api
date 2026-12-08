@@ -28,19 +28,27 @@ engine = None
 async def lifespan(app: FastAPI):
     global engine
     mode = os.getenv("NBA_DATABASE_MODE", "bootstrap")
-    if mode not in {"bootstrap", "existing"}:
-        raise RuntimeError("NBA_DATABASE_MODE must be bootstrap or existing")
-    if mode == "existing" and not os.environ.get("DATABASE_URL"):
+    if mode not in {"bootstrap", "existing", "staging"}:
+        raise RuntimeError("NBA_DATABASE_MODE must be bootstrap, existing or staging")
+    if mode != "bootstrap" and not os.environ.get("DATABASE_URL"):
         raise RuntimeError("Existing database mode requires DATABASE_URL")
+    staging_id = os.getenv("NBA_STAGING_DATABASE_ID", "")
+    if mode == "staging" and not staging_id:
+        raise RuntimeError("Staging database mode requires NBA_STAGING_DATABASE_ID")
 
     candidate = None
     try:
-        if mode == "existing":
+        if mode != "bootstrap":
             try:
-                candidate = db.make_engine()
+                if mode == "staging":
+                    candidate = db.make_engine(pool_size=3, max_overflow=0, pool_timeout=5)
+                else:
+                    candidate = db.make_engine()
                 if candidate.dialect.name != "postgresql":
                     raise RuntimeError("Existing database mode requires PostgreSQL")
                 with candidate.connect() as conn:
+                    if mode == "staging":
+                        db.verify_staging_database(conn, staging_id)
                     for table in db.metadata.sorted_tables:
                         conn.execute(select(table).limit(0))
             except (SQLAlchemyError, ValueError, ImportError):

@@ -27,13 +27,28 @@ engine = None
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global engine
+    mode = os.getenv("NBA_DATABASE_MODE", "bootstrap")
+    if mode not in {"bootstrap", "existing"}:
+        raise RuntimeError("NBA_DATABASE_MODE must be bootstrap or existing")
+    if mode == "existing" and not os.environ.get("DATABASE_URL"):
+        raise RuntimeError("Existing database mode requires DATABASE_URL")
+
     engine = db.make_engine()
-    db.metadata.create_all(engine)
-    db.add_missing_columns(engine)
-    with engine.begin() as conn:
-        db.seed_from_csv(conn)
-    yield
-    engine.dispose()
+    try:
+        if mode == "existing":
+            if engine.dialect.name != "postgresql":
+                raise RuntimeError("Existing database mode requires PostgreSQL")
+            with engine.connect() as conn:
+                for table in db.metadata.sorted_tables:
+                    conn.execute(select(table).limit(0))
+        else:
+            db.metadata.create_all(engine)
+            db.add_missing_columns(engine)
+            with engine.begin() as conn:
+                db.seed_from_csv(conn)
+        yield
+    finally:
+        engine.dispose()
 
 
 app = FastAPI(

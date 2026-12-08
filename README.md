@@ -103,6 +103,14 @@ TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/db pytest
 | `DB_PATH`     | no       | `data/nba_api.db`  | SQLite database location             |
 | `NBA_READ_KEY`| no       | (none)             | Read-only key for apps: `/board`, `/predictions/grades`, `/predictions/compare` |
 
+| `NBA_DATABASE_MODE` | no | `bootstrap` | Set to `existing` for a provisioned PostgreSQL database. Startup checks that required tables and columns are readable and skips schema creation, alteration and CSV seeding. |
+
+For Supabase, use a dedicated server-side PostgreSQL role via a direct or
+session-mode connection with TLS certificate verification. Provision only
+the privileges and RLS policies needed by the intended endpoints, and verify
+them in staging. Existing mode changes startup only. Protected write
+endpoints still require their existing API authentication and database grants.
+
 Without `NBA_API_KEY`, protected endpoints return 503.
 
 ## Endpoints

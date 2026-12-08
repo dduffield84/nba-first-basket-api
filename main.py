@@ -27,13 +27,53 @@ engine = None
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global engine
-    engine = db.make_engine()
-    db.metadata.create_all(engine)
-    db.add_missing_columns(engine)
-    with engine.begin() as conn:
-        db.seed_from_csv(conn)
-    yield
-    engine.dispose()
+    mode = os.getenv("NBA_DATABASE_MODE", "bootstrap")
+    if mode not in {"bootstrap", "existing", "staging"}:
+        raise RuntimeError("NBA_DATABASE_MODE must be bootstrap, existing or staging")
+    if mode != "bootstrap" and not os.environ.get("DATABASE_URL"):
+        raise RuntimeError("Existing database mode requires DATABASE_URL")
+    staging_id = os.getenv("NBA_STAGING_DATABASE_ID", "")
+    staging_profile = os.getenv("NBA_STAGING_PROFILE", "paper")
+    if mode == "staging" and staging_profile not in {"paper", "isolated"}:
+        raise RuntimeError("NBA_STAGING_PROFILE must be paper or isolated")
+    if mode == "staging" and not staging_id:
+        raise RuntimeError("Staging database mode requires NBA_STAGING_DATABASE_ID")
+
+    candidate = None
+    try:
+        if mode != "bootstrap":
+            try:
+                if mode == "staging":
+                    candidate = db.make_engine(pool_size=3, max_overflow=0, pool_timeout=5)
+                else:
+                    candidate = db.make_engine()
+                if candidate.dialect.name != "postgresql":
+                    raise RuntimeError("Existing database mode requires PostgreSQL")
+                with candidate.connect() as conn:
+                    if mode == "staging":
+                        if staging_profile == "isolated":
+                            db.verify_staging_database(conn, staging_id, profile="isolated")
+                        else:
+                            db.verify_staging_database(conn, staging_id)
+                    for table in db.metadata.sorted_tables:
+                        conn.execute(select(table).limit(0))
+            except (SQLAlchemyError, ValueError, ImportError):
+                raise RuntimeError(
+                    "Existing database preflight failed. Verify database access "
+                    "and required tables and columns."
+                ) from None
+        else:
+            candidate = db.make_engine()
+            db.metadata.create_all(candidate)
+            db.add_missing_columns(candidate)
+            with candidate.begin() as conn:
+                db.seed_from_csv(conn)
+        engine = candidate
+        yield
+    finally:
+        engine = None
+        if candidate is not None:
+            candidate.dispose()
 
 
 app = FastAPI(

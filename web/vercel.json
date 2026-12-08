@@ -6,6 +6,11 @@
   "regions": [
     "pdx1"
   ],
+  "git": {
+    "deploymentEnabled": {
+      "ssl-dec08-recovery": false
+    }
+  },
   "functions": {
     "app/**/*": {
       "maxDuration": 30

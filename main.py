@@ -33,6 +33,9 @@ async def lifespan(app: FastAPI):
     if mode != "bootstrap" and not os.environ.get("DATABASE_URL"):
         raise RuntimeError("Existing database mode requires DATABASE_URL")
     staging_id = os.getenv("NBA_STAGING_DATABASE_ID", "")
+    staging_profile = os.getenv("NBA_STAGING_PROFILE", "paper")
+    if mode == "staging" and staging_profile not in {"paper", "isolated"}:
+        raise RuntimeError("NBA_STAGING_PROFILE must be paper or isolated")
     if mode == "staging" and not staging_id:
         raise RuntimeError("Staging database mode requires NBA_STAGING_DATABASE_ID")
 
@@ -48,7 +51,10 @@ async def lifespan(app: FastAPI):
                     raise RuntimeError("Existing database mode requires PostgreSQL")
                 with candidate.connect() as conn:
                     if mode == "staging":
-                        db.verify_staging_database(conn, staging_id)
+                        if staging_profile == "isolated":
+                            db.verify_staging_database(conn, staging_id, profile="isolated")
+                        else:
+                            db.verify_staging_database(conn, staging_id)
                     for table in db.metadata.sorted_tables:
                         conn.execute(select(table).limit(0))
             except (SQLAlchemyError, ValueError, ImportError):

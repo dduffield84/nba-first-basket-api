@@ -94,3 +94,26 @@ def test_staging_verifies_identity_before_probing_tables(monkeypatch):
     verifier.assert_called_once_with(connection, "fixture-id")
     connection.execute.assert_not_called()
     engine.dispose.assert_called_once()
+
+
+def test_isolated_profile_preflight_is_explicit(monkeypatch):
+    monkeypatch.setenv("NBA_DATABASE_MODE", "staging")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://fixture/fixture")
+    monkeypatch.setenv("NBA_STAGING_DATABASE_ID", "isolated-fixture")
+    monkeypatch.setenv("NBA_STAGING_PROFILE", "isolated")
+    conn = Mock()
+    engine = Mock(dialect=SimpleNamespace(name="postgresql"))
+    engine.connect.return_value = nullcontext(conn)
+    check = Mock()
+    monkeypatch.setattr(db, "make_engine", lambda **kwargs: engine)
+    monkeypatch.setattr(db, "verify_staging_database", check)
+    asyncio.run(start_and_stop())
+    check.assert_called_once_with(conn, "isolated-fixture", profile="isolated")
+
+
+def test_invalid_staging_profile_is_rejected_before_connect(monkeypatch):
+    monkeypatch.setenv("NBA_DATABASE_MODE", "staging")
+    monkeypatch.setenv("NBA_STAGING_PROFILE", "invalid-profile")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://fixture/fixture")
+    with pytest.raises(RuntimeError, match="NBA_STAGING_PROFILE must be paper or isolated"):
+        asyncio.run(start_and_stop())

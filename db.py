@@ -89,32 +89,45 @@ def make_engine(url=None, **pool_options):
     return create_engine(url or database_url(), pool_pre_ping=True, **pool_options)
 
 
-def verify_staging_database(conn, expected_id):
-    role_ok, observed_id = conn.execute(text("""
-        SELECT r.rolname = 'ssl_first_basket_stage_reader'
+def verify_staging_database(conn, expected_id, profile="paper"):
+    profiles = {
+        "paper": ("ssl_first_basket_stage_reader", "public", "ssl_api_stage"),
+        "isolated": ("ssl_nba_api_staging_login", "ssl_nba_api_staging", "ssl_nba_api_staging"),
+    }
+    role, schema, marker_schema = profiles[profile]
+    role_ok, observed_id, read_only = conn.execute(text(f"""
+        SELECT r.rolname = :role
                AND NOT (r.rolsuper OR r.rolbypassrls OR r.rolcreatedb
                         OR r.rolcreaterole OR r.rolreplication)
-               AND NOT has_schema_privilege(current_user, 'public', 'CREATE'),
-               (SELECT database_id::text FROM ssl_api_stage.identity WHERE singleton)
+               AND NOT has_schema_privilege(current_user, 'public', 'CREATE')
+               AND NOT has_schema_privilege(current_user, :schema, 'CREATE'),
+               (SELECT database_id::text FROM {marker_schema}.identity WHERE singleton),
+               current_setting('transaction_read_only') = 'on'
         FROM pg_roles r
         WHERE r.rolname = current_user
-    """)).one()
-    if not role_ok or observed_id != expected_id:
+    """), {"role": role, "schema": schema}).one()
+    if not role_ok or observed_id != expected_id or (profile == "isolated" and not read_only):
         raise RuntimeError("Staging database identity or role check failed")
     for table in metadata.sorted_tables:
         isolation_ok = conn.execute(text("""
             SELECT pg_table_is_visible(c.oid)
-                   AND n.nspname = 'public'
+                   AND n.nspname = :schema
                    AND c.relrowsecurity
                    AND NOT pg_has_role(current_user, c.relowner, 'MEMBER')
                    AND NOT has_table_privilege(current_user, c.oid,
                                                'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER')
+                   AND (
+                       NOT :isolate_shared
+                       OR NOT COALESCE(has_table_privilege(current_user,
+                            to_regclass(format('public.%I', c.relname)),
+                            'SELECT,INSERT,UPDATE,DELETE'), false)
+                   )
             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE c.oid = to_regclass(:table_name)
-        """), {"table_name": table.name}).scalar_one_or_none()
+        """), {"table_name": table.name, "schema": schema,
+               "isolate_shared": profile == "isolated"}).scalar_one_or_none()
         if isolation_ok is not True:
-            raise RuntimeError("Staging schema, write privileges or row security check failed")
-
+            raise RuntimeError("Staging schema, shared access, write privileges or row security check failed")
 
 
 def upsert(conn, table, rows, update=True):

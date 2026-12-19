@@ -1,0 +1,12 @@
+{
+  "concurrent_workers": 16,
+  "successful_requests": 128,
+  "p50_ms": 41.86,
+  "p95_ms": 84.79,
+  "requests_per_second": 330.08,
+  "response_payload_bytes": 35200,
+  "startup_ms": 22.35,
+  "local_idle_connections_terminated": 5,
+  "recovery_ms": 6.34,
+  "production_cost_established": false
+}

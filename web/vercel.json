@@ -8,17 +8,14 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "ssl-dec08-recovery": false
+      "ssl-dec08-recovery": false,
+      "ssl-old-render-backup-manual": false,
+      "integration/ssl-api-candidate-20261219": false
     }
   },
   "functions": {
     "app/**/*": {
       "maxDuration": 30
-    }
-  },
-  "git": {
-    "deploymentEnabled": {
-      "ssl-old-render-backup-manual": false
     }
   }
 }

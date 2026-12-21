@@ -12,14 +12,17 @@ type Item = {
   odds_american: number | null; fair_odds: number | null;
   expected_value: number | null; decision: string; status: string;
   outcome: string | null; model_version: string | null;
+  eligibility?: string | null; data_flags?: string[]; predicted_at?: string | null;
+  received_at?: string | null; hold?: boolean;
 };
 type Board = {
-  date: string; items: Item[];
+  date: string; items: Item[]; last_prediction_at?: string | null;
   access: { tier: string; hidden_games: number; locked: string[] };
 };
+type CalBin = { bin: string; n: number; mean_model_prob: number; observed_rate: number };
 type Summary = {
   entries: number; settled: number; awaiting_result: number;
-  probability?: { n: number; hit_rate: number; mean_model_prob: number; brier: number };
+  probability?: { n: number; hit_rate: number; mean_model_prob: number; brier: number; log_loss?: number; calibration?: CalBin[] };
   betting?: { wins: number; losses: number; units: number; roi: number | null };
   clv?: { mean_price_clv: number | null; beat_close_rate: number | null } | null;
 };
@@ -29,8 +32,69 @@ type Perf = {
   access: { tier: string; locked: string[] };
 };
 
-// sport keys as the Edge ledger records them; cbb = college basketball (men's and women's D1)
-const SPORTS = ['', 'nba', 'nhl', 'nfl', 'cfb', 'cbb'];
+type PredStatus = 'verified' | 'experimental' | 'pending' | 'rejected';
+
+const SPORTS = ['', 'nba', 'nfl', 'nhl', 'mlb', 'cfb', 'cbb', 'wcb'];
+const SPORT_LABELS: Record<string, string> = {
+  '': 'All', nba: 'NBA', nfl: 'NFL', nhl: 'NHL', mlb: 'MLB', cfb: 'CFB', cbb: 'M CBB', wcb: 'W CBB',
+};
+const STATUS_FILTERS: Array<[string, string]> = [
+  ['', 'All statuses'],
+  ['verified', 'Verified'],
+  ['experimental', 'Experimental'],
+  ['pending', 'Pending'],
+  ['rejected', 'Rejected'],
+];
+
+function hasCertifiedTimestamp(i: Item): boolean {
+  const flags = i.data_flags ?? [];
+  if (i.eligibility !== 'live_verified' || !i.event_start_utc) return false;
+  const stamp = i.received_at ?? i.predicted_at;
+  if (!stamp) return false;
+  const tStamp = Date.parse(stamp);
+  const tStart = Date.parse(i.event_start_utc);
+  if (Number.isNaN(tStamp) || Number.isNaN(tStart) || tStamp > tStart) return false;
+  const badTs = ['backfilled_after_start', 'no_kickoff_time', 'predicted_at_timezone_assumed_utc', 'event_start_timezone_assumed_utc'];
+  return !badTs.some(f => flags.includes(f));
+}
+
+function hasCertifiedSettlement(i: Item): boolean {
+  const flags = i.data_flags ?? [];
+  if (!i.outcome || i.hold || (i.status || '').toLowerCase() === 'hold') return false;
+  const badSettle = ['settlement_rule_unconfirmed', 'unverified_settlement', 'disputed', 'hold'];
+  return !badSettle.some(f => flags.includes(f));
+}
+
+function classifyStatus(i: Item): PredStatus {
+  const flags = i.data_flags ?? [];
+  const st = (i.status || '').toLowerCase();
+  const mv = (i.model_version || '').toLowerCase();
+  if (st === 'cancelled' || st === 'made after the start' || st === 'backfill' ||
+      flags.includes('excluded_by_v7') || flags.includes('backfilled_after_start') || flags.includes('rejected')) {
+    return 'rejected';
+  }
+  if (flags.includes('paper_only') || flags.includes('market_unvalidated') ||
+      flags.includes('no_market_backtest') || flags.includes('no_proven_edge') ||
+      /challenger|experimental|research|v6/i.test(mv)) {
+    return 'experimental';
+  }
+  if (hasCertifiedTimestamp(i) && hasCertifiedSettlement(i)) {
+    return 'verified';
+  }
+  return 'pending';
+}
+
+function wilsonCI(wins: number, n: number): string {
+  if (!n || n <= 0) return 'n=0';
+  const z = 1.959963984540054;
+  const p = Math.max(0, Math.min(1, wins / n));
+  const denom = 1 + (z * z) / n;
+  const center = (p + (z * z) / (2 * n)) / denom;
+  const half = (z * Math.sqrt((p * (1 - p) + (z * z) / (4 * n)) / n)) / denom;
+  const lo = Math.max(0, center - half) * 100;
+  const hi = Math.min(1, center + half) * 100;
+  return `95% CI ${lo.toFixed(1)}–${hi.toFixed(1)}%`;
+}
 
 // Some importers (college basketball) already put the line in the selection ("Akron -12"); don't repeat it.
 function pick(selection: string, line: number | null): string {
@@ -49,6 +113,7 @@ export default async function Dashboard({ searchParams }: {
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? '';
   const date = /^\d{4}-\d{2}-\d{2}$/.test(one(sp.date)) ? one(sp.date) : todayET();
   const sport = SPORTS.includes(one(sp.sport)) ? one(sp.sport) : '';
+  const statusFilter = ['verified', 'experimental', 'pending', 'rejected'].includes(one(sp.status)) ? one(sp.status) : '';
   const evidence = one(sp.evidence) === 'unverified' ? 'unverified' : 'verified';
 
   const { token, user } = await currentUser();
@@ -94,48 +159,73 @@ export default async function Dashboard({ searchParams }: {
   ]);
   const pro = user.tier !== 'free';
   const q = (o: Record<string, string>) => '?' + new URLSearchParams(
-    Object.entries({ date, sport, evidence, ...o }).filter(([, v]) => v)).toString();
+    Object.entries({ date, sport, status: statusFilter, evidence, ...o }).filter(([, v]) => v)).toString();
   const shift = (d: number) => {
     const t = new Date(date + 'T12:00:00Z');
     t.setUTCDate(t.getUTCDate() + d);
     return t.toISOString().slice(0, 10);
   };
 
+  const filteredItems = board.ok
+    ? board.data.items.filter(i => !statusFilter || classifyStatus(i) === statusFilter)
+    : [];
+
   return (
     <main className="dashboard">
       <div className="eyebrow">MEMBER TERMINAL · {tierName}</div>
       <h1>Lab <span className="green">Board</span></h1>
-      <div className="notice">Paper record only. These are model predictions and paper bets, never real wagers. Nothing here is a guarantee.</div>
+      <div className="notice">Paper record only. Verified, experimental, pending, and rejected predictions are clearly labeled. Never real wagers; nothing here is a guarantee.</div>
 
-      <div className="row" style={{ margin: '18px 0' }}>
+      <div className="row" style={{ margin: '18px 0 10px' }}>
         {SPORTS.map(s => <Link key={s || 'all'} className={'pill' + (s === sport ? ' on' : '')}
-          href={q({ sport: s })}>{s ? s.toUpperCase() : 'All'}</Link>)}
+          href={q({ sport: s })}>{SPORT_LABELS[s] || s.toUpperCase()}</Link>)}
+        <Link className="pill" href="/fantasy">FantasyEdge →</Link>
         <span style={{ flex: 1 }} />
-        <Link className="pill" href={q({ date: shift(-1) })}>◀</Link>
+        <Link className="pill" href={q({ date: shift(-1) })} aria-label="Previous day">◀</Link>
         <span className="pill on">{date}</span>
-        <Link className="pill" href={q({ date: shift(1) })}>▶</Link>
+        <Link className="pill" href={q({ date: shift(1) })} aria-label="Next day">▶</Link>
+      </div>
+
+      <div className="row" style={{ margin: '0 0 16px' }}>
+        {STATUS_FILTERS.map(([val, label]) => (
+          <Link key={val || 'all-status'} className={'pill' + (val === statusFilter ? ' on' : '')} href={q({ status: val })}>
+            {label}
+          </Link>
+        ))}
+        {board.ok && board.data.last_prediction_at && (
+          <span className="muted small" style={{ marginLeft: 'auto' }}>
+            Data freshness: last prediction {when(board.data.last_prediction_at)}
+          </span>
+        )}
       </div>
 
       {!board.ok ? <div className="warn">The board could not be loaded: {board.detail}</div> : <>
-        {board.data.items.length === 0
-          ? <p className="muted">No model picks recorded for {date}{sport ? ' in ' + sport.toUpperCase() : ''}.</p>
+        {filteredItems.length === 0
+          ? <p className="muted">No matching model picks recorded for {date}{sport ? ' in ' + (SPORT_LABELS[sport] || sport.toUpperCase()) : ''}{statusFilter ? ` (${statusFilter})` : ''}.</p>
           : <div className="tablewrap"><table className="table">
             <thead><tr>
               <th>GAME</th><th>PICK</th><th className="num">MODEL</th>
               <th className="num">FAIR</th><th className="num">PRICE</th><th className="num">EV</th>
-              <th>CALL</th><th>STATUS</th>
+              <th>CALL</th><th>CLASSIFICATION</th>
             </tr></thead>
-            <tbody>{board.data.items.map(i => (
-              <tr key={i.entry_key}>
-                <td>{i.event_label}<div className="locked">{i.sport.toUpperCase()} · {i.market} · {when(i.event_start_utc)}</div></td>
-                <td>{pick(i.selection, i.line)}</td>
-                <td className="num">{pct(i.model_prob)}</td>
-                <td className="num">{pro ? american(i.fair_odds) : <span className="locked">PRO</span>}</td>
-                <td className="num">{american(i.odds_american)}</td>
-                <td className="num">{pro ? ev(i.expected_value) : <span className="locked">PRO</span>}</td>
-                <td className={i.decision === 'BET' ? 'bet' : ''}>{i.decision}</td>
-                <td>{i.outcome ? i.outcome.toUpperCase() : i.status}</td>
-              </tr>))}
+            <tbody>{filteredItems.map(i => {
+              const clsStatus = classifyStatus(i);
+              return (
+                <tr key={i.entry_key}>
+                  <td>{i.event_label}<div className="locked">{(SPORT_LABELS[i.sport] || i.sport.toUpperCase())} · {i.market} · {when(i.event_start_utc)}</div></td>
+                  <td>{pick(i.selection, i.line)}</td>
+                  <td className="num">{pct(i.model_prob)}</td>
+                  <td className="num">{pro ? american(i.fair_odds) : <span className="locked">PRO</span>}</td>
+                  <td className="num">{american(i.odds_american)}</td>
+                  <td className="num">{pro ? ev(i.expected_value) : <span className="locked">PRO</span>}</td>
+                  <td className={i.decision === 'BET' ? 'bet' : ''}>{i.decision}</td>
+                  <td>
+                    <span className={`tag status-${clsStatus}`}>{clsStatus.toUpperCase()}</span>
+                    {i.outcome && <div className="locked" style={{ marginTop: 4 }}>{i.outcome.toUpperCase()}</div>}
+                  </td>
+                </tr>
+              );
+            })}
             </tbody></table></div>}
         {board.data.access.hidden_games > 0 &&
           <div className="notice">{board.data.access.hidden_games} more game{board.data.access.hidden_games === 1 ? '' : 's'} on this day {board.data.access.hidden_games === 1 ? 'is' : 'are'} in Pro, with fair odds and value for every pick. <Link className="green" href="/pricing">See plans</Link></div>}
@@ -143,7 +233,7 @@ export default async function Dashboard({ searchParams }: {
 
       <section id="record" style={{ marginTop: 40 }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h2 style={{ margin: 0 }}>Record</h2>
+          <h2 style={{ margin: 0 }}>Grading History, Calibration &amp; Confidence Intervals</h2>
           <div className="row">
             <Link className={'pill' + (evidence === 'verified' ? ' on' : '')} href={q({ evidence: 'verified' })}>Verified</Link>
             <Link className={'pill' + (evidence === 'unverified' ? ' on' : '')} href={q({ evidence: 'unverified' })}>Not verified</Link>
@@ -164,20 +254,48 @@ function Record({ perf }: { perf: Perf }) {
   const paper = perf.performance.paper_bet?.all;
   const clvLocked = perf.access.locked.includes('clv');
   if (!p) return <p className="muted">Nothing counted yet in this view.</p>;
+  const hitWins = p.probability ? Math.round(p.probability.hit_rate * p.probability.n) : 0;
+  const paperN = paper?.betting ? paper.betting.wins + paper.betting.losses : 0;
+  const calBins = p.probability?.calibration ?? [];
   return <>
     <div className="statgrid">
       <div className="stat"><strong>{p.settled}</strong><small>SETTLED PICKS</small></div>
-      <div className="stat"><strong className="green">{pct(p.probability?.hit_rate)}</strong><small>HIT RATE</small></div>
+      <div className="stat">
+        <strong className="green">{pct(p.probability?.hit_rate)}</strong>
+        <small>HIT RATE {p.probability ? `· ${wilsonCI(hitWins, p.probability.n)}` : ''}</small>
+      </div>
       <div className="stat"><strong>{pct(p.probability?.mean_model_prob)}</strong><small>AVG MODEL PROB.</small></div>
-      <div className="stat"><strong>{p.probability ? p.probability.brier.toFixed(3) : '–'}</strong><small>BRIER (LOWER IS BETTER)</small></div>
+      <div className="stat">
+        <strong>{p.probability ? p.probability.brier.toFixed(3) : '–'}</strong>
+        <small>BRIER {p.probability?.log_loss != null ? `· LOG LOSS ${p.probability.log_loss.toFixed(3)}` : '(LOWER IS BETTER)'}</small>
+      </div>
     </div>
     <div className="statgrid">
       <div className="stat"><strong>{p.awaiting_result}</strong><small>AWAITING RESULT</small></div>
-      <div className="stat"><strong>{paper?.betting ? `${paper.betting.wins}-${paper.betting.losses}` : '–'}</strong><small>PAPER BETS W-L</small></div>
+      <div className="stat">
+        <strong>{paper?.betting ? `${paper.betting.wins}-${paper.betting.losses}` : '–'}</strong>
+        <small>PAPER BETS W-L {paper?.betting && paperN > 0 ? `· ${wilsonCI(paper.betting.wins, paperN)}` : ''}</small>
+      </div>
       <div className="stat"><strong>{paper?.betting ? (paper.betting.units >= 0 ? '+' : '') + paper.betting.units.toFixed(2) + 'u' : '–'}</strong><small>PAPER UNITS</small></div>
       <div className="stat">{clvLocked
         ? <><strong className="locked">ELITE</strong><small>CLOSING LINE VALUE</small></>
         : <><strong>{pct(p.clv?.beat_close_rate)}</strong><small>BEAT THE CLOSE</small></>}</div>
     </div>
+    {calBins.length > 0 && (
+      <div className="tablewrap" style={{ marginTop: 18 }}>
+        <table className="table">
+          <thead><tr><th>CALIBRATION BIN</th><th className="num">SETTLED (N)</th><th className="num">AVG MODEL</th><th className="num">OBSERVED</th><th className="num">95% WILSON CI</th></tr></thead>
+          <tbody>{calBins.map(b => (
+            <tr key={b.bin}>
+              <td>{b.bin}</td>
+              <td className="num">{b.n}</td>
+              <td className="num">{pct(b.mean_model_prob)}</td>
+              <td className="num">{pct(b.observed_rate)}</td>
+              <td className="num">{wilsonCI(Math.round(b.observed_rate * b.n), b.n)}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+    )}
   </>;
 }

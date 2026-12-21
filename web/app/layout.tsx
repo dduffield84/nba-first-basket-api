@@ -4,7 +4,7 @@ import { ShieldCheck } from 'lucide-react';
 
 export const metadata = {
   title: 'Sanchez Sports Lab | Where Data Meets the Game.',
-  description: 'Sanchez Sports Lab: independent NBA, NHL, NFL, college football and college basketball analytics with a public, paper-only model record.',
+  description: 'Sanchez Sports Lab: independent NBA, NFL, NHL, MLB, college football, men\'s and women\'s college basketball, and FantasyEdge analytics with a public, paper-only model record.',
 };
 
 export const viewport = { width: 'device-width', initialScale: 1, themeColor: '#0a0a0a' };
@@ -20,6 +20,7 @@ export default function Root({ children }: { children: React.ReactNode }) {
             <span>SANCHEZ <b>SPORTS LAB</b><small>WHERE DATA MEETS THE GAME.</small></span></Link>
           <nav>
             <Link href="/dashboard">Lab Board</Link>
+            <Link href="/fantasy">FantasyEdge</Link>
             <Link href="/dashboard#record">Record</Link>
             <Link href="/pricing">Membership</Link>
           </nav>
@@ -30,6 +31,7 @@ export default function Root({ children }: { children: React.ReactNode }) {
         </header>
         <div className="mobilenav">
           <Link href="/dashboard">Board</Link>
+          <Link href="/fantasy">Fantasy</Link>
           <Link href="/dashboard#record">Record</Link>
           <Link href="/pricing">Membership</Link>
           <Link href="/responsible">Responsible use</Link>

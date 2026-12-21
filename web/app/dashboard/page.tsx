@@ -7,13 +7,16 @@ export const dynamic = 'force-dynamic';
 
 type Item = {
   entry_key: string; sport: string; market: string; event_label: string;
-  event_start_utc: string | null; selection: string; line: number | null;
+  event_start_utc: string | null; scheduled_start_utc?: string | null;
+  selection: string; line: number | null;
   model_prob: number | null; market_prob: number | null;
   odds_american: number | null; fair_odds: number | null;
   expected_value: number | null; decision: string; status: string;
   outcome: string | null; model_version: string | null;
   eligibility?: string | null; data_flags?: string[]; predicted_at?: string | null;
-  received_at?: string | null; hold?: boolean;
+  received_at?: string | null; recorded_at?: string | null;
+  settled_at?: string | null; label_recorded_at?: string | null;
+  integrity?: string | null; hold?: boolean; held?: boolean;
 };
 type Board = {
   date: string; items: Item[]; last_prediction_at?: string | null;
@@ -46,30 +49,55 @@ const STATUS_FILTERS: Array<[string, string]> = [
   ['rejected', 'Rejected'],
 ];
 
+function parseIsoUtc(s?: string | null): number {
+  if (!s) return Number.NaN;
+  const norm = String(s).trim().replace(' ', 'T');
+  if (!/(Z|[+-]\d{2}:\d{2})$/i.test(norm)) return Number.NaN;
+  return Date.parse(norm);
+}
+
 function hasCertifiedTimestamp(i: Item): boolean {
   const flags = i.data_flags ?? [];
-  if (i.eligibility !== 'live_verified' || !i.event_start_utc) return false;
-  const stamp = i.received_at ?? i.predicted_at;
-  if (!stamp) return false;
-  const tStamp = Date.parse(stamp);
-  const tStart = Date.parse(i.event_start_utc);
-  if (Number.isNaN(tStamp) || Number.isNaN(tStart) || tStamp > tStart) return false;
-  const badTs = ['backfilled_after_start', 'no_kickoff_time', 'predicted_at_timezone_assumed_utc', 'event_start_timezone_assumed_utc'];
+  if (i.integrity === 'mismatch') return false;
+  const startStr = i.scheduled_start_utc ?? i.event_start_utc;
+  if (i.eligibility !== 'live_verified' || !startStr) return false;
+  const tStart = parseIsoUtc(startStr);
+  if (Number.isNaN(tStart)) return false;
+  const tRec = parseIsoUtc(i.received_at ?? i.recorded_at);
+  const tPred = parseIsoUtc(i.predicted_at);
+  if (Number.isNaN(tRec) && Number.isNaN(tPred)) return false;
+  // Strictly BEFORE event start (<, never <=)
+  if (!Number.isNaN(tRec) && !(tRec < tStart)) return false;
+  if (!Number.isNaN(tPred) && !(tPred < tStart)) return false;
+  const badTs = ['backfilled_after_start', 'no_kickoff_time', 'predicted_at_timezone_assumed_utc', 'event_start_timezone_assumed_utc', 'price_at_timezone_assumed_utc'];
   return !badTs.some(f => flags.includes(f));
 }
 
 function hasCertifiedSettlement(i: Item): boolean {
   const flags = i.data_flags ?? [];
-  if (!i.outcome || i.hold || (i.status || '').toLowerCase() === 'hold') return false;
+  const out = (i.outcome || '').toLowerCase();
+  if (out !== 'win' && out !== 'loss' && out !== 'push') return false;
+  if (i.hold || i.held || (i.status || '').toLowerCase() === 'hold') return false;
   const badSettle = ['settlement_rule_unconfirmed', 'unverified_settlement', 'disputed', 'hold'];
-  return !badSettle.some(f => flags.includes(f));
+  if (badSettle.some(f => flags.includes(f))) return false;
+  const startStr = i.scheduled_start_utc ?? i.event_start_utc;
+  const settledStr = i.settled_at ?? i.label_recorded_at;
+  if (startStr && settledStr) {
+    const tStart = parseIsoUtc(startStr);
+    const tSet = parseIsoUtc(settledStr);
+    if (!Number.isNaN(tStart) && !Number.isNaN(tSet) && tSet < tStart) return false;
+  }
+  return true;
 }
 
 function classifyStatus(i: Item): PredStatus {
   const flags = i.data_flags ?? [];
   const st = (i.status || '').toLowerCase();
+  const el = (i.eligibility || '').toLowerCase();
   const mv = (i.model_version || '').toLowerCase();
-  if (st === 'cancelled' || st === 'made after the start' || st === 'backfill' ||
+  if (i.integrity === 'mismatch' || el === 'after_start' || el === 'backfill_claimed' || el === 'cancelled' ||
+      st === 'cancelled' || st === 'made after the start' || st === 'backfill' ||
+      flags.some(f => f.startsWith('excluded')) ||
       flags.includes('excluded_by_v7') || flags.includes('backfilled_after_start') || flags.includes('rejected')) {
     return 'rejected';
   }

@@ -13,14 +13,16 @@ export default function Root({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>
+        <a href="#main-content" className="skip-link">Skip to content</a>
         <header className="nav">
           <Link className="brand" href="/">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img className="brandlogo" src="/logo.png" alt="" width={52} height={52} />
             <span>SANCHEZ <b>SPORTS LAB</b><small>WHERE DATA MEETS THE GAME.</small></span></Link>
-          <nav>
+          <nav aria-label="Primary">
             <Link href="/dashboard">Lab Board</Link>
             <Link href="/fantasy">FantasyEdge</Link>
+            <Link href="/health">Health Center</Link>
             <Link href="/dashboard#record">Record</Link>
             <Link href="/pricing">Membership</Link>
           </nav>
@@ -29,14 +31,15 @@ export default function Root({ children }: { children: React.ReactNode }) {
             <Link className="btn small" href="/login">Start free</Link>
           </div>
         </header>
-        <div className="mobilenav">
+        <div className="mobilenav" role="navigation" aria-label="Mobile navigation">
           <Link href="/dashboard">Board</Link>
           <Link href="/fantasy">Fantasy</Link>
+          <Link href="/health">Health</Link>
           <Link href="/dashboard#record">Record</Link>
           <Link href="/pricing">Membership</Link>
           <Link href="/responsible">Responsible use</Link>
         </div>
-        {children}
+        <div id="main-content">{children}</div>
         <footer>
           <span>© {new Date().getFullYear()} SANCHEZ SPORTS LAB</span>
           <span>Analytics only. Paper record, no real wagers. No guaranteed outcomes. 21+.</span>

@@ -56,12 +56,13 @@ export default async function FantasyPage() {
   const { token, user } = await currentUser();
   const [statusRes, researchRes, leaguesRes] = await Promise.all([
     edgeGet<FantasyStatus>('/fantasy/status', token),
-    edgeGet<PlayoffResearch>('/fantasy/playoff-research', token),
+    token ? edgeGet<PlayoffResearch>('/fantasy/playoff-research', token) : Promise.resolve(null),
     token ? edgeGet<{ leagues: League[] }>('/fantasy/leagues', token) : Promise.resolve(null),
   ]);
 
   const status = statusRes.ok ? statusRes.data : null;
-  const research = researchRes.ok ? researchRes.data : null;
+  const research = researchRes && researchRes.ok ? researchRes.data : null;
+  const researchError = researchRes && !researchRes.ok ? researchRes.detail : null;
   const leagues = leaguesRes && leaguesRes.ok ? leaguesRes.data.leagues : [];
 
   return (
@@ -77,6 +78,23 @@ export default async function FantasyPage() {
         <Link className="pill" href="/dashboard">← Back to Lab Board</Link>
         <span className="tag status-experimental">{research?.promotion_status ?? 'RESEARCH / NO-GO'}</span>
       </div>
+
+      {!token && (
+        <section className="card" style={{ marginBottom: 24 }}>
+          <div className="eyebrow">WEEK 16–17 PLAYOFF RESEARCH PACKAGE (V6)</div>
+          <p className="muted" style={{ marginTop: 8 }}>
+            Sign in with your member account to view the authenticated Week 16–17 playoff research package (RESEARCH / NO-GO).
+          </p>
+          <Link className="btn small" href="/login?mode=login">Sign in</Link>
+        </section>
+      )}
+
+      {token && researchError && (
+        <section className="card" style={{ marginBottom: 24 }}>
+          <div className="eyebrow">WEEK 16–17 PLAYOFF RESEARCH PACKAGE</div>
+          <p className="muted" style={{ marginTop: 8 }}>Unavailable: {researchError}</p>
+        </section>
+      )}
 
       {research && (
         <section className="card" style={{ marginBottom: 24 }}>

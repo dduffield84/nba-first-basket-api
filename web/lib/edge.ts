@@ -85,6 +85,41 @@ export async function edgePost<T>(path: string, token: string | null,
   }
 }
 
+export async function edgeStaffGet<T>(path: string,
+  params?: Record<string, string | undefined>): Promise<EdgeResult<T>> {
+  const base = edgeUrl();
+  const key = process.env.EDGE_READ_API_KEY?.trim();
+  if (!base) {
+    return { ok: false, status: 503,
+      detail: 'The Edge API address (EDGE_API_URL) is not set on this site.' };
+  }
+  if (!key) {
+    return { ok: false, status: 401,
+      detail: 'Staff read key (EDGE_READ_API_KEY) is not configured on this server.' };
+  }
+  const url = new URL(base + path);
+  for (const [k, v] of Object.entries(params ?? {})) {
+    if (v) url.searchParams.set(k, v);
+  }
+  try {
+    const r = await fetch(url, {
+      headers: { Accept: 'application/json', 'X-API-Key': key },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(20000),
+    });
+    const body = await r.json().catch(() => null);
+    if (!r.ok) {
+      const detail = typeof body?.detail === 'string' ? body.detail
+        : 'The Edge API answered ' + r.status + '.';
+      return { ok: false, status: r.status, detail };
+    }
+    return { ok: true, data: body as T };
+  } catch {
+    return { ok: false, status: 502,
+      detail: 'The Edge API did not answer. It may be waking up; try again in a minute.' };
+  }
+}
+
 export async function currentUser(): Promise<{ token: string | null;
   user: User | null }> {
   const token = await sessionToken();

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { currentUser, edgeGet, edgeStaffGet } from '../../lib/edge';
+import { isStaffViewer } from '../../lib/staff';
 import { pct, when } from '../../lib/format';
 
 export const dynamic = 'force-dynamic';
@@ -136,15 +137,6 @@ type HealthCenterPayload = {
   };
 };
 
-function isStaffViewer(email: string, tier: string): boolean {
-  const allow = (process.env.EDGE_HEALTH_STAFF_EMAILS ?? '')
-    .split(',')
-    .map(s => s.trim().toLowerCase())
-    .filter(Boolean);
-  if (allow.length > 0) return allow.includes(email.toLowerCase());
-  return tier === 'elite' && Boolean(process.env.EDGE_READ_API_KEY?.trim());
-}
-
 export default async function HealthCenterPage() {
   const { token, user } = await currentUser();
   if (!user || !token) {
@@ -164,7 +156,7 @@ export default async function HealthCenterPage() {
     );
   }
 
-  const staffAllowed = isStaffViewer(user.email, user.tier);
+  const staffAllowed = isStaffViewer(user.email);
   const [hcRes, pubHealthRes] = await Promise.all([
     staffAllowed ? edgeStaffGet<HealthCenterPayload>('/dashboard/health-center') : Promise.resolve(null),
     edgeGet<{ status: string; database: string; version: string }>('/health'),

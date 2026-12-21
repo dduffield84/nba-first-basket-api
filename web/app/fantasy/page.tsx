@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { currentUser, edgeGet } from '../../lib/edge';
+import { classifyLeaguesState, type FantasyLeague } from '../../lib/fantasy-state';
 import { when } from '../../lib/format';
 
 export const dynamic = 'force-dynamic';
@@ -57,13 +58,15 @@ export default async function FantasyPage() {
   const [statusRes, researchRes, leaguesRes] = await Promise.all([
     edgeGet<FantasyStatus>('/fantasy/status', token),
     token ? edgeGet<PlayoffResearch>('/fantasy/playoff-research', token) : Promise.resolve(null),
-    token ? edgeGet<{ leagues: League[] }>('/fantasy/leagues', token) : Promise.resolve(null),
+    token ? edgeGet<{ leagues: FantasyLeague[] }>('/fantasy/leagues', token) : Promise.resolve(null),
   ]);
 
   const status = statusRes.ok ? statusRes.data : null;
+  const statusError = !statusRes.ok ? statusRes.detail : null;
   const research = researchRes && researchRes.ok ? researchRes.data : null;
   const researchError = researchRes && !researchRes.ok ? researchRes.detail : null;
-  const leagues = leaguesRes && leaguesRes.ok ? leaguesRes.data.leagues : [];
+  const leaguesState = classifyLeaguesState(token && user ? token : null, leaguesRes);
+  const leagues = leaguesState.kind === 'loaded' ? leaguesState.leagues : [];
 
   return (
     <main className="dashboard">
@@ -138,7 +141,11 @@ export default async function FantasyPage() {
 
       <section className="card" style={{ marginBottom: 24 }}>
         <div className="eyebrow">ACTIVE RELEASE &amp; DATA FRESHNESS</div>
-        {!status || status.status !== 'ok' ? (
+        {statusError ? (
+          <p className="muted" style={{ marginTop: 10 }}>
+            FantasyEdge status service unavailable ({statusRes.ok ? '' : statusRes.status}): {statusError}
+          </p>
+        ) : !status || status.status !== 'ok' ? (
           <p className="muted" style={{ marginTop: 10 }}>
             {status?.message ?? 'No active FantasyEdge bundle is published on this server yet.'}
           </p>
@@ -170,13 +177,21 @@ export default async function FantasyPage() {
 
       <section className="card">
         <div className="eyebrow">CONNECTED FANTASY LEAGUES</div>
-        {!user ? (
+        {leaguesState.kind === 'unauthenticated' ? (
           <p className="muted" style={{ marginTop: 10 }}>
             <Link className="green" href="/login?mode=login">Sign in</Link> to connect ESPN, Sleeper, Yahoo, or manual leagues and view your personalized lineup optimizer, waiver rankings, and injury alerts.
           </p>
-        ) : leagues.length === 0 ? (
+        ) : leaguesState.kind === 'unauthorized' ? (
           <p className="muted" style={{ marginTop: 10 }}>
-            No leagues connected yet for {user.email}. Open the full interactive FantasyEdge app tab to connect your ESPN or manual league with custom kickoff/punt return scoring.
+            Unable to access your leagues (HTTP {leaguesState.status}): {leaguesState.detail}
+          </p>
+        ) : leaguesState.kind === 'unavailable' ? (
+          <p className="muted" style={{ marginTop: 10 }}>
+            League service unavailable (HTTP {leaguesState.status}): {leaguesState.detail}
+          </p>
+        ) : leaguesState.kind === 'empty' ? (
+          <p className="muted" style={{ marginTop: 10 }}>
+            No leagues connected yet for {user?.email}. Open the full interactive FantasyEdge app tab to connect your ESPN or manual league with custom kickoff/punt return scoring.
           </p>
         ) : (
           <div className="tablewrap" style={{ marginTop: 12 }}>

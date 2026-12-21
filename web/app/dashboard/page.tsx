@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { currentUser, edgeGet } from '../../lib/edge';
+import { classifyStatus } from '../../lib/certification';
 import { american, ev, pct, when } from '../../lib/format';
 import { SignOut, TakeABreak } from '../../components/AccountActions';
 
@@ -17,6 +18,7 @@ type Item = {
   received_at?: string | null; recorded_at?: string | null;
   settled_at?: string | null; label_recorded_at?: string | null;
   integrity?: string | null; hold?: boolean; held?: boolean;
+  certification_status?: string | null;
 };
 type Board = {
   date: string; items: Item[]; last_prediction_at?: string | null;
@@ -48,69 +50,6 @@ const STATUS_FILTERS: Array<[string, string]> = [
   ['pending', 'Pending'],
   ['rejected', 'Rejected'],
 ];
-
-function parseIsoUtc(s?: string | null): number {
-  if (!s) return Number.NaN;
-  const norm = String(s).trim().replace(' ', 'T');
-  if (!/(Z|[+-]\d{2}:\d{2})$/i.test(norm)) return Number.NaN;
-  return Date.parse(norm);
-}
-
-function hasCertifiedTimestamp(i: Item): boolean {
-  const flags = i.data_flags ?? [];
-  if (i.integrity === 'mismatch') return false;
-  const startStr = i.scheduled_start_utc ?? i.event_start_utc;
-  if (i.eligibility !== 'live_verified' || !startStr) return false;
-  const tStart = parseIsoUtc(startStr);
-  if (Number.isNaN(tStart)) return false;
-  const tRec = parseIsoUtc(i.received_at ?? i.recorded_at);
-  const tPred = parseIsoUtc(i.predicted_at);
-  if (Number.isNaN(tRec) && Number.isNaN(tPred)) return false;
-  // Strictly BEFORE event start (<, never <=)
-  if (!Number.isNaN(tRec) && !(tRec < tStart)) return false;
-  if (!Number.isNaN(tPred) && !(tPred < tStart)) return false;
-  const badTs = ['backfilled_after_start', 'no_kickoff_time', 'predicted_at_timezone_assumed_utc', 'event_start_timezone_assumed_utc', 'price_at_timezone_assumed_utc'];
-  return !badTs.some(f => flags.includes(f));
-}
-
-function hasCertifiedSettlement(i: Item): boolean {
-  const flags = i.data_flags ?? [];
-  const out = (i.outcome || '').toLowerCase();
-  if (out !== 'win' && out !== 'loss' && out !== 'push') return false;
-  if (i.hold || i.held || (i.status || '').toLowerCase() === 'hold') return false;
-  const badSettle = ['settlement_rule_unconfirmed', 'unverified_settlement', 'disputed', 'hold'];
-  if (badSettle.some(f => flags.includes(f))) return false;
-  const startStr = i.scheduled_start_utc ?? i.event_start_utc;
-  const settledStr = i.settled_at ?? i.label_recorded_at;
-  if (startStr && settledStr) {
-    const tStart = parseIsoUtc(startStr);
-    const tSet = parseIsoUtc(settledStr);
-    if (!Number.isNaN(tStart) && !Number.isNaN(tSet) && tSet < tStart) return false;
-  }
-  return true;
-}
-
-function classifyStatus(i: Item): PredStatus {
-  const flags = i.data_flags ?? [];
-  const st = (i.status || '').toLowerCase();
-  const el = (i.eligibility || '').toLowerCase();
-  const mv = (i.model_version || '').toLowerCase();
-  if (i.integrity === 'mismatch' || el === 'after_start' || el === 'backfill_claimed' || el === 'cancelled' ||
-      st === 'cancelled' || st === 'made after the start' || st === 'backfill' ||
-      flags.some(f => f.startsWith('excluded')) ||
-      flags.includes('excluded_by_v7') || flags.includes('backfilled_after_start') || flags.includes('rejected')) {
-    return 'rejected';
-  }
-  if (flags.includes('paper_only') || flags.includes('market_unvalidated') ||
-      flags.includes('no_market_backtest') || flags.includes('no_proven_edge') ||
-      /challenger|experimental|research|v6/i.test(mv)) {
-    return 'experimental';
-  }
-  if (hasCertifiedTimestamp(i) && hasCertifiedSettlement(i)) {
-    return 'verified';
-  }
-  return 'pending';
-}
 
 function wilsonCI(wins: number, n: number): string {
   if (!n || n <= 0) return 'n=0';

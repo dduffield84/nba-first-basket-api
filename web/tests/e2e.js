@@ -50,7 +50,7 @@ async function setTier(email, tier) {
   const rows = await page.locator('table.table tbody tr').count();
   check('free member sees 3 games', rows === 3, rows + ' rows');
   check('free member sees PRO locks', await page.locator('td >> text=PRO').count() >= 3);
-  check('free member sees hidden-games notice', await page.getByText('2 more games').isVisible());
+  check('free member sees hidden-games notice', await page.getByText('4 more games').isVisible());
   await page.screenshot({ path: OUT + '04_board_free.png', fullPage: true });
 
   const cookies = await ctx.cookies();
@@ -67,7 +67,10 @@ async function setTier(email, tier) {
   check('upgrade to pro via admin', (await setTier(EMAIL, 'pro')) === 200);
   await page.goto(SITE + '/dashboard');
   const prow = await page.locator('table.table tbody tr').count();
-  check('pro sees all 5 games', prow === 5, prow + ' rows');
+  const seededEvents = ['BOS@NYK', 'LAL@GSW', 'MIA@CHI', 'DEN@PHX', 'DAL@OKC', 'DUKE@UNC', 'LSU@IOWA'];
+  const boardText = await page.locator('table.table tbody').innerText();
+  const missingEvents = seededEvents.filter(ev => !boardText.includes(ev));
+  check('pro sees all 7 seeded games', prow === 7 && missingEvents.length === 0, prow + ' rows; missing=' + missingEvents.join(','));
   check('pro sees fair odds', (await page.locator('td >> text=PRO').count()) === 0);
   await page.screenshot({ path: OUT + '05_board_pro.png', fullPage: true });
 

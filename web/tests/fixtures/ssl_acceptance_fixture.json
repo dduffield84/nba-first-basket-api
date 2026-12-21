@@ -1,0 +1,246 @@
+{
+  "fixture_version": "2026-12-21.v2",
+  "purpose": "Shared acceptance test fixture consumed identically by Edge (Python + PWA JS), Website (TypeScript + e2e), and independent Codex retests.",
+  "migrations": {
+    "live_baseline_commit": "0806920f",
+    "baseline_table_count": 30,
+    "expected_versions": [
+      "0001_baseline_aae9d8c",
+      "0002_paper_bets_push",
+      "0003_required_indexes",
+      "0004_odds_quote_repeats",
+      "0005_fantasy_tables"
+    ],
+    "postgresql_checksums": {
+      "0001_baseline_aae9d8c": "93d5dc40692c09000d9317f26465c496de13ea7b663b7ce0c573e731e81778f4",
+      "0002_paper_bets_push": "a8c740347949c1add2d1b64419fb93238f43f288a72be551c665e137c89da695",
+      "0003_required_indexes": "94503381f2435f9bea59551a6257c4f477007cd719b69af9af9c51df93fd31f8",
+      "0004_odds_quote_repeats": "1e0eb2e0deb628f4d8a97ab91dd268ad3c30bf2c8236380dd56eaa48e1e24b4b",
+      "0005_fantasy_tables": "c66795bd1e6d88af7b9e6ec0437334a974f638755c495a4b8fe98ecda424d101"
+    }
+  },
+  "certification_cases": [
+    {
+      "name": "codex_impossible_feb29_nonleap_year",
+      "row": {
+        "outcome": "win",
+        "eligibility": "live_verified",
+        "scheduled_start_utc": "2026-03-01T12:00:00Z",
+        "received_at": "2026-02-29T11:58:00Z",
+        "predicted_at": "2026-03-01T11:59:00Z",
+        "settled_at": "2026-03-01T15:00:00Z"
+      },
+      "expected": "pending"
+    },
+    {
+      "name": "codex_conflicting_sub_ms_receipt_timestamps",
+      "row": {
+        "outcome": "win",
+        "eligibility": "live_verified",
+        "scheduled_start_utc": "2026-03-01T12:00:00Z",
+        "received_at": "2026-03-01T11:58:00Z",
+        "recorded_at": "2026-03-01T11:58:00.000900Z",
+        "predicted_at": "2026-03-01T11:59:00Z",
+        "settled_at": "2026-03-01T15:00:00Z"
+      },
+      "expected": "pending"
+    },
+    {
+      "name": "impossible_april_31",
+      "row": {
+        "outcome": "win",
+        "eligibility": "live_verified",
+        "scheduled_start_utc": "2026-05-01T12:00:00Z",
+        "received_at": "2026-04-31T11:58:00Z",
+        "settled_at": "2026-05-01T15:00:00Z"
+      },
+      "expected": "pending"
+    },
+    {
+      "name": "valid_leap_year_feb29_2024",
+      "row": {
+        "outcome": "win",
+        "eligibility": "live_verified",
+        "scheduled_start_utc": "2024-03-01T12:00:00Z",
+        "received_at": "2024-02-29T11:58:00Z",
+        "recorded_at": "2024-02-29T11:58:00.000000Z",
+        "predicted_at": "2024-02-29T11:55:00Z",
+        "settled_at": "2024-03-01T15:00:00Z"
+      },
+      "expected": "verified"
+    },
+    {
+      "name": "missing_server_receipt_no_predicted_at_fallback",
+      "row": {
+        "outcome": "win",
+        "eligibility": "live_verified",
+        "scheduled_start_utc": "2026-01-01T12:00:00Z",
+        "received_at": null,
+        "predicted_at": "2026-01-01T11:59:00Z",
+        "settled_at": "2026-01-01T15:00:00Z"
+      },
+      "expected": "pending"
+    },
+    {
+      "name": "malformed_server_receipt",
+      "row": {
+        "outcome": "win",
+        "eligibility": "live_verified",
+        "scheduled_start_utc": "2026-01-01T12:00:00Z",
+        "received_at": "invalid",
+        "predicted_at": "2026-01-01T11:59:00Z",
+        "settled_at": "2026-01-01T15:00:00Z"
+      },
+      "expected": "pending"
+    },
+    {
+      "name": "post_start_server_receipt",
+      "row": {
+        "outcome": "win",
+        "eligibility": "live_verified",
+        "scheduled_start_utc": "2026-01-01T12:00:00Z",
+        "received_at": "2026-01-01T12:05:00Z",
+        "predicted_at": "2026-01-01T11:59:00Z",
+        "settled_at": "2026-01-01T15:00:00Z"
+      },
+      "expected": "pending"
+    },
+    {
+      "name": "equal_to_start_server_receipt",
+      "row": {
+        "outcome": "win",
+        "eligibility": "live_verified",
+        "scheduled_start_utc": "2026-01-01T12:00:00Z",
+        "received_at": "2026-01-01T12:00:00Z",
+        "settled_at": "2026-01-01T15:00:00Z"
+      },
+      "expected": "pending"
+    },
+    {
+      "name": "naive_timezone_server_receipt",
+      "row": {
+        "outcome": "win",
+        "eligibility": "live_verified",
+        "scheduled_start_utc": "2026-01-01T12:00:00Z",
+        "received_at": "2026-01-01T11:58:00",
+        "settled_at": "2026-01-01T15:00:00Z"
+      },
+      "expected": "pending"
+    },
+    {
+      "name": "strictly_pregame_verified_settlement",
+      "row": {
+        "outcome": "win",
+        "eligibility": "live_verified",
+        "scheduled_start_utc": "2026-01-01T12:00:00Z",
+        "received_at": "2026-01-01T11:58:00Z",
+        "predicted_at": "2026-01-01T11:59:00Z",
+        "settled_at": "2026-01-01T15:00:00Z"
+      },
+      "expected": "verified"
+    },
+    {
+      "name": "malformed_predicted_at",
+      "row": {
+        "outcome": "win",
+        "eligibility": "live_verified",
+        "scheduled_start_utc": "2026-01-01T12:00:00Z",
+        "received_at": "2026-01-01T11:58:00Z",
+        "predicted_at": "not-a-timestamp",
+        "settled_at": "2026-01-01T15:00:00Z"
+      },
+      "expected": "pending"
+    },
+    {
+      "name": "malformed_settled_at",
+      "row": {
+        "outcome": "win",
+        "eligibility": "live_verified",
+        "scheduled_start_utc": "2026-01-01T12:00:00Z",
+        "received_at": "2026-01-01T11:58:00Z",
+        "settled_at": "not-a-timestamp"
+      },
+      "expected": "pending"
+    },
+    {
+      "name": "hold_status_not_verified",
+      "row": {
+        "status": "hold",
+        "outcome": "win",
+        "eligibility": "live_verified",
+        "scheduled_start_utc": "2026-01-01T12:00:00Z",
+        "received_at": "2026-01-01T11:58:00Z",
+        "settled_at": "2026-01-01T15:00:00Z"
+      },
+      "expected": "pending"
+    },
+    {
+      "name": "disputed_settlement_not_verified",
+      "row": {
+        "outcome": "win",
+        "eligibility": "live_verified",
+        "data_flags": ["disputed"],
+        "scheduled_start_utc": "2026-01-01T12:00:00Z",
+        "received_at": "2026-01-01T11:58:00Z",
+        "settled_at": "2026-01-01T15:00:00Z"
+      },
+      "expected": "pending"
+    },
+    {
+      "name": "paper_only_experimental",
+      "row": {
+        "outcome": "win",
+        "eligibility": "live_verified",
+        "data_flags": ["paper_only"],
+        "scheduled_start_utc": "2026-01-01T12:00:00Z",
+        "received_at": "2026-01-01T11:58:00Z",
+        "settled_at": "2026-01-01T15:00:00Z"
+      },
+      "expected": "experimental"
+    },
+    {
+      "name": "integrity_mismatch_rejected",
+      "row": {
+        "outcome": "win",
+        "eligibility": "live_verified",
+        "integrity": "mismatch",
+        "scheduled_start_utc": "2026-01-01T12:00:00Z",
+        "received_at": "2026-01-01T11:58:00Z",
+        "settled_at": "2026-01-01T15:00:00Z"
+      },
+      "expected": "rejected"
+    }
+  ],
+  "website_seed_fixture": {
+    "total_games": 7,
+    "free_visible": 3,
+    "free_hidden": 4,
+    "seeded_events": [
+      "BOS@NYK",
+      "LAL@GSW",
+      "MIA@CHI",
+      "DEN@PHX",
+      "DAL@OKC",
+      "DUKE@UNC",
+      "LSU@IOWA"
+    ]
+  },
+  "fantasy_league_states": [
+    { "name": "unauthenticated", "token": null, "res": null, "expected_kind": "unauthenticated" },
+    { "name": "http_401", "token": "tok", "res": { "ok": false, "status": 401, "detail": "Sign in" }, "expected_kind": "unauthorized" },
+    { "name": "http_403", "token": "tok", "res": { "ok": false, "status": 403, "detail": "Paused" }, "expected_kind": "unauthorized" },
+    { "name": "http_502", "token": "tok", "res": { "ok": false, "status": 502, "detail": "Bad gateway" }, "expected_kind": "unavailable" },
+    { "name": "http_503", "token": "tok", "res": { "ok": false, "status": 503, "detail": "Down" }, "expected_kind": "unavailable" },
+    { "name": "malformed_empty_object", "token": "tok", "res": { "ok": true, "data": {} }, "expected_kind": "malformed" },
+    { "name": "malformed_null_leagues", "token": "tok", "res": { "ok": true, "data": { "leagues": null } }, "expected_kind": "malformed" },
+    { "name": "malformed_invalid_entry", "token": "tok", "res": { "ok": true, "data": { "leagues": [{ "bad": true }] } }, "expected_kind": "malformed" },
+    { "name": "genuine_empty_array", "token": "tok", "res": { "ok": true, "data": { "leagues": [] } }, "expected_kind": "empty" },
+    { "name": "loaded_league", "token": "tok", "res": { "ok": true, "data": { "leagues": [{ "id": 1, "name": "L", "platform": "espn", "season": 2026 }] } }, "expected_kind": "loaded" }
+  ],
+  "staff_identity_cases": [
+    { "name": "absent_allowlist_denied", "email": "elite@example.com", "env": { "EDGE_READ_API_KEY": "dummy-key" }, "expected": false },
+    { "name": "empty_allowlist_denied", "email": "elite@example.com", "env": { "EDGE_READ_API_KEY": "dummy-key", "EDGE_HEALTH_STAFF_EMAILS": "" }, "expected": false },
+    { "name": "whitespace_allowlist_denied", "email": "elite@example.com", "env": { "EDGE_READ_API_KEY": "dummy-key", "EDGE_HEALTH_STAFF_EMAILS": "   ,  " }, "expected": false },
+    { "name": "listed_unverified_self_signup_disabled_under_security_hold", "email": "staff@example.com", "env": { "EDGE_READ_API_KEY": "dummy-key", "EDGE_HEALTH_STAFF_EMAILS": "staff@example.com" }, "expected": false }
+  ]
+}

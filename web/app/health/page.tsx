@@ -156,7 +156,7 @@ export default async function HealthCenterPage() {
     );
   }
 
-  const staffAllowed = isStaffViewer(user.email);
+  const staffAllowed = isStaffViewer({ email: user.email, staffVerified: false });
   const [hcRes, pubHealthRes] = await Promise.all([
     staffAllowed ? edgeStaffGet<HealthCenterPayload>('/dashboard/health-center') : Promise.resolve(null),
     edgeGet<{ status: string; database: string; version: string }>('/health'),
@@ -189,7 +189,7 @@ export default async function HealthCenterPage() {
           <p className="muted" style={{ marginTop: 8 }}>
             {staffAllowed
               ? `Unified Health Center endpoint unavailable: ${hcErr ?? 'No response from Edge API.'}`
-              : 'Full operational telemetry (database storage, scheduler, backups, security internals, continuous learning, and resource usage) is unavailable without staff authorization.'}
+              : 'Staff-only operational telemetry is disabled while Security HOLD is active and until trusted, server-verified staff identity assurance is established.'}
           </p>
           <div className="statgrid" style={{ marginTop: 14 }}>
             <div className="stat">

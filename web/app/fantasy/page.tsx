@@ -189,6 +189,10 @@ export default async function FantasyPage() {
           <p className="muted" style={{ marginTop: 10 }}>
             League service unavailable (HTTP {leaguesState.status}): {leaguesState.detail}
           </p>
+        ) : leaguesState.kind === 'malformed' ? (
+          <p className="muted" style={{ marginTop: 10 }}>
+            League service returned a malformed response (HTTP {leaguesState.status}): {leaguesState.detail}
+          </p>
         ) : leaguesState.kind === 'empty' ? (
           <p className="muted" style={{ marginTop: 10 }}>
             No leagues connected yet for {user?.email}. Open the full interactive FantasyEdge app tab to connect your ESPN or manual league with custom kickoff/punt return scoring.

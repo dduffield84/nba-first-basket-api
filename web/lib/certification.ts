@@ -1,7 +1,8 @@
 // Fail-closed prediction certification classifier mirroring certification.py
-// and app/app.js. Requires a valid, timezone-aware server receipt timestamp
-// (received_at / recorded_at) strictly before event start (<, never <=).
-// Never falls back to predicted_at when server receipt is absent or malformed.
+// and app/app.js. Uses exact microsecond-precision BigInt UTC timestamps and
+// strict Gregorian calendar validation so impossible dates (e.g. 2026-02-29)
+// and conflicting sub-millisecond timestamps fail closed identically across
+// Python, Edge JS, and Website TS.
 
 export type PredStatus = 'verified' | 'experimental' | 'pending' | 'rejected';
 
@@ -28,13 +29,42 @@ function isSupplied(v: unknown): v is string {
   return v !== null && v !== undefined && String(v).trim() !== '';
 }
 
-export function parseIsoUtc(s?: string | null): number {
-  if (!isSupplied(s)) return Number.NaN;
+function isLeapYear(y: number): boolean {
+  return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+}
+
+function daysInMonth(y: number, m: number): number {
+  if (m === 2) return isLeapYear(y) ? 29 : 28;
+  if (m === 4 || m === 6 || m === 9 || m === 11) return 30;
+  return 31;
+}
+
+export function parseIsoUtcUs(s?: string | null): bigint | null {
+  if (!isSupplied(s)) return null;
   const norm = String(s).trim().replace(' ', 'T');
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/i.test(norm)) {
-    return Number.NaN;
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?(Z|([+-])(\d{2}):(\d{2}))$/i.exec(norm);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const H = Number(m[4]);
+  const Mi = Number(m[5]);
+  const Se = Number(m[6]);
+  if (mo < 1 || mo > 12) return null;
+  if (d < 1 || d > daysInMonth(y, mo)) return null;
+  if (H > 23 || Mi > 59 || Se > 59) return null;
+
+  let offMin = 0;
+  if (m[8].toUpperCase() !== 'Z') {
+    const oh = Number(m[10]);
+    const om = Number(m[11]);
+    if (oh > 23 || om > 59) return null;
+    offMin = (m[9] === '-' ? -1 : 1) * (oh * 60 + om);
   }
-  return Date.parse(norm);
+  const ms = Date.UTC(y, mo - 1, d, H, Mi, Se) - offMin * 60000;
+  if (Number.isNaN(ms)) return null;
+  const frac = (m[7] ?? '').padEnd(6, '0');
+  return BigInt(ms) * BigInt(1000) + BigInt(frac);
 }
 
 export function hasCertifiedTimestamp(i: CertItem): boolean {
@@ -44,26 +74,26 @@ export function hasCertifiedTimestamp(i: CertItem): boolean {
 
   const startStr = isSupplied(i.scheduled_start_utc) ? i.scheduled_start_utc : i.event_start_utc;
   if (!isSupplied(startStr)) return false;
-  const tStart = parseIsoUtc(startStr);
-  if (Number.isNaN(tStart)) return false;
+  const tStart = parseIsoUtcUs(startStr);
+  if (tStart === null) return false;
 
   // Server receipt MUST be explicitly present and valid; never fall back to predicted_at
   const hasRec = isSupplied(i.received_at);
   const hasReg = isSupplied(i.recorded_at);
   if (!hasRec && !hasReg) return false;
 
-  const tRec = hasRec ? parseIsoUtc(i.received_at) : Number.NaN;
-  const tReg = hasReg ? parseIsoUtc(i.recorded_at) : Number.NaN;
-  if ((hasRec && Number.isNaN(tRec)) || (hasReg && Number.isNaN(tReg))) return false;
+  const tRec = hasRec ? parseIsoUtcUs(i.received_at) : null;
+  const tReg = hasReg ? parseIsoUtcUs(i.recorded_at) : null;
+  if ((hasRec && tRec === null) || (hasReg && tReg === null)) return false;
   if (hasRec && hasReg && tRec !== tReg) return false;
 
   const receipt = hasRec ? tRec : tReg;
-  if (Number.isNaN(receipt) || !(receipt < tStart)) return false;
+  if (receipt === null || !(receipt < tStart)) return false;
 
   // Any supplied predicted_at must also parse cleanly and be strictly before start
   if (isSupplied(i.predicted_at)) {
-    const tPred = parseIsoUtc(i.predicted_at);
-    if (Number.isNaN(tPred) || !(tPred < tStart)) return false;
+    const tPred = parseIsoUtcUs(i.predicted_at);
+    if (tPred === null || !(tPred < tStart)) return false;
   }
 
   const badTs = [
@@ -85,12 +115,12 @@ export function hasCertifiedSettlement(i: CertItem): boolean {
   if (badSettle.some(f => flags.includes(f))) return false;
 
   const startStr = isSupplied(i.scheduled_start_utc) ? i.scheduled_start_utc : i.event_start_utc;
-  const tStart = isSupplied(startStr) ? parseIsoUtc(startStr) : Number.NaN;
+  const tStart = isSupplied(startStr) ? parseIsoUtcUs(startStr) : null;
   for (const raw of [i.settled_at, i.label_recorded_at]) {
     if (isSupplied(raw)) {
-      const tSet = parseIsoUtc(raw);
-      if (Number.isNaN(tSet)) return false;
-      if (!Number.isNaN(tStart) && tSet < tStart) return false;
+      const tSet = parseIsoUtcUs(raw);
+      if (tSet === null) return false;
+      if (tStart !== null && tSet < tStart) return false;
     }
   }
   return true;

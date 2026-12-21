@@ -1,6 +1,7 @@
 // Pure state classifier for FantasyEdge league inventory fetches.
 // Explicitly distinguishes unauthenticated, unauthorized (401/403),
-// service/network failures (502/503/5xx), genuinely empty inventories (200 []),
+// service/network failures (502/503/5xx), malformed 200 payloads (missing or
+// invalid leagues array), genuinely empty inventories (200 { leagues: [] }),
 // and loaded league lists.
 
 export type FantasyLeague = {
@@ -12,7 +13,7 @@ export type FantasyLeague = {
 };
 
 export type LeaguesResult =
-  | { ok: true; data: { leagues: FantasyLeague[] } }
+  | { ok: true; data: unknown }
   | { ok: false; status: number; detail: string }
   | null;
 
@@ -20,8 +21,20 @@ export type LeaguesViewState =
   | { kind: 'unauthenticated' }
   | { kind: 'unauthorized'; status: 401 | 403; detail: string }
   | { kind: 'unavailable'; status: number; detail: string }
+  | { kind: 'malformed'; status: 502; detail: string }
   | { kind: 'empty'; leagues: [] }
   | { kind: 'loaded'; leagues: FantasyLeague[] };
+
+function isValidLeague(v: unknown): v is FantasyLeague {
+  if (!v || typeof v !== 'object') return false;
+  const o = v as Record<string, unknown>;
+  return (
+    typeof o.id === 'number' &&
+    typeof o.name === 'string' &&
+    typeof o.platform === 'string' &&
+    typeof o.season === 'number'
+  );
+}
 
 export function classifyLeaguesState(
   token: string | null | undefined,
@@ -43,9 +56,23 @@ export function classifyLeaguesState(
     }
     return { kind: 'unavailable', status: res.status, detail: res.detail };
   }
-  const leagues = Array.isArray(res.data?.leagues) ? res.data.leagues : [];
-  if (leagues.length === 0) {
+  if (!res.data || typeof res.data !== 'object' || !Array.isArray((res.data as Record<string, unknown>).leagues)) {
+    return {
+      kind: 'malformed',
+      status: 502,
+      detail: 'FantasyEdge league response was malformed (missing leagues array).',
+    };
+  }
+  const rawLeagues = (res.data as { leagues: unknown[] }).leagues;
+  if (!rawLeagues.every(isValidLeague)) {
+    return {
+      kind: 'malformed',
+      status: 502,
+      detail: 'FantasyEdge league response contained invalid league entries.',
+    };
+  }
+  if (rawLeagues.length === 0) {
     return { kind: 'empty', leagues: [] };
   }
-  return { kind: 'loaded', leagues };
+  return { kind: 'loaded', leagues: rawLeagues };
 }

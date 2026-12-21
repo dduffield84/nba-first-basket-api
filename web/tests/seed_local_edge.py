@@ -21,23 +21,22 @@ for i,(a,h) in enumerate(teams):
       "odds_american": 550 - i*50, "decision": "BET" if i%2==0 else "PASS",
       "predicted_at": (now - timedelta(minutes=5)).isoformat(),
       "source": "local web test"})
-if os.environ.get("SSL_DEV_SANDBOX") == "1":
-    es.append({"entry_key": "demo-cbb-0", "kind": "prediction", "sport": "cbb",
-      "market": "cbb_moneyline", "event_date": day, "event_label": "DUKE@UNC",
-      "home": "UNC", "away": "DUKE", "event_start_utc": start.isoformat(),
-      "selection": "DUKE", "selection_id": "duke",
-      "model_prob": 0.56, "model_version": "cbb-test",
-      "odds_american": -120, "decision": "BET",
-      "predicted_at": (now - timedelta(minutes=5)).isoformat(),
-      "source": "local web test"})
-    es.append({"entry_key": "demo-wcb-0", "kind": "prediction", "sport": "wcb",
-      "market": "wcb_moneyline", "event_date": day, "event_label": "LSU@IOWA",
-      "home": "IOWA", "away": "LSU", "event_start_utc": start.isoformat(),
-      "selection": "LSU", "selection_id": "lsu",
-      "model_prob": 0.54, "model_version": "wcb-test",
-      "odds_american": -115, "decision": "BET",
-      "predicted_at": (now - timedelta(minutes=5)).isoformat(),
-      "source": "local web test"})
+es.append({"entry_key": "demo-cbb-0", "kind": "prediction", "sport": "cbb",
+  "market": "cbb_moneyline", "event_date": day, "event_label": "DUKE@UNC",
+  "home": "UNC", "away": "DUKE", "event_start_utc": start.isoformat(),
+  "selection": "DUKE", "selection_id": "duke",
+  "model_prob": 0.56, "model_version": "cbb-test",
+  "odds_american": -120, "decision": "BET",
+  "predicted_at": (now - timedelta(minutes=5)).isoformat(),
+  "source": "local web test"})
+es.append({"entry_key": "demo-wcb-0", "kind": "prediction", "sport": "wcb",
+  "market": "wcb_moneyline", "event_date": day, "event_label": "LSU@IOWA",
+  "home": "IOWA", "away": "LSU", "event_start_utc": start.isoformat(),
+  "selection": "LSU", "selection_id": "lsu",
+  "model_prob": 0.54, "model_version": "wcb-test",
+  "odds_american": -115, "decision": "BET",
+  "predicted_at": (now - timedelta(minutes=5)).isoformat(),
+  "source": "local web test"})
 past = now - timedelta(days=3)
 pday = past.date().isoformat()
 for i in range(6):
